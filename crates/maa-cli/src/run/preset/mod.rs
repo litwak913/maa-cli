@@ -1,10 +1,11 @@
 use anyhow::{Context, Result};
+use log::warn;
 use maa_types::TaskType;
 use maa_value::prelude::*;
 
 use crate::config::{
     FindFileOrDefault,
-    asst::AsstConfig,
+    asst::{AsstConfig, Preset},
     task::{ClientType, Task, TaskConfig},
 };
 
@@ -71,6 +72,28 @@ impl ToTaskType for StartUpParams {
 }
 
 impl IntoParameters for StartUpParams {
+    fn into_parameters(self, mut context: TaskContext<'_>) -> Result<MAAValue> {
+        context.default.merge(self.into_parameters_no_context()?);
+
+        // MaaFw Linux control units (the WaydroidWlr and Gamescope presets) have
+        // no way to start the game themselves, so `start_game_enabled` would only
+        // fail the task; the game is expected to be running already.
+        if matches!(
+            context.config.connection.preset(),
+            Preset::WaydroidWlr | Preset::LinuxGamescope
+        ) {
+            if let Some(map) = context.default.as_mut_map() {
+                if map.shift_remove("start_game_enabled").is_some() {
+                    warn!(
+                        "Ignoring `start_game_enabled`: MaaFw Linux connections cannot start the game, please launch it manually"
+                    );
+                }
+            }
+        }
+
+        Ok(context.default)
+    }
+
     fn into_parameters_no_context(self) -> Result<MAAValue> {
         let mut value = MAAValue::default();
 
@@ -243,6 +266,41 @@ mod tests {
                 "account_name" => "account"
             )
         );
+    }
+
+    #[test]
+    fn startup_params_without_start_game_for_maafw_linux() {
+        for preset in ["WaydroidWlr", "Gamescope"] {
+            let config: AsstConfig =
+                toml::from_str(&format!("[connection]\npreset = \"{preset}\"")).unwrap();
+
+            let params = StartUpParams {
+                client_type: Some(ClientType::Official),
+                account_name: Some(String::from("account")),
+            };
+            let context = TaskContext {
+                default: MAAValue::default(),
+                config: &config,
+            };
+            assert_eq!(
+                params.into_parameters(context).unwrap(),
+                object!("client_type" => "Official", "account_name" => "account")
+            );
+
+            // An overlay-provided `start_game_enabled` is dropped as well
+            let params = StartUpParams {
+                client_type: Some(ClientType::YoStarEN),
+                account_name: None,
+            };
+            let context = TaskContext {
+                default: object!("start_game_enabled" => true),
+                config: &config,
+            };
+            assert_eq!(
+                params.into_parameters(context).unwrap(),
+                object!("client_type" => "YoStarEN")
+            );
+        }
     }
 
     #[test]

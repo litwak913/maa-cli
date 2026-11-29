@@ -22,20 +22,34 @@ fn asst_config_template() -> MAAValueTemplate {
                         Some("Linux"),
                     ),
                     ValueWithDesc::new(
+                        "Gamescope",
+                        Some("Linux, games running in a nested gamescope session"),
+                    ),
+                    ValueWithDesc::new(
                         "Androws",
                         Some("Windows, Tencent Androws emulator"),
+                    ),
+                    ValueWithDesc::new(
+                        "WaydroidWlr",
+                        Some("Linux, Waydroid in a nested wlroots compositor"),
                     ),
                     ValueWithDesc::new(
                         "ADB",
                         None,
                     ),
                 ],
-                std::num::NonZero::new(5),
+                std::num::NonZero::new(7),
             ).unwrap()
             .with_description("connection preset"),
             "adb_path" if "preset" == "ADB" => Input::<String>::new(
                 Some(String::from("adb")),
             ).with_description("adb path"),
+            "wlr_socket_path" if "preset" == "WaydroidWlr" => Input::<String>::new(
+                Some(String::from("auto")),
+            ).with_description(
+                "Wayland socket path of the nested compositor running Waydroid \
+                 (auto for $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY)",
+            ),
             "address" => Input::<String>::new(
                 Some(String::from("auto")),
             ).with_description("address to connect"),
@@ -66,6 +80,10 @@ fn asst_config_template() -> MAAValueTemplate {
                     ValueWithDesc::new(
                         "MaaFwAdb",
                         Some("use MaaFramework ADB controller for emulator extras support"),
+                    ),
+                    ValueWithDesc::new(
+                        "MaaFw",
+                        Some("use MaaFramework controller (forced by Gamescope and WaydroidWlr presets)"),
                     ),
                 ],
                 std::num::NonZero::new(3),
@@ -179,6 +197,14 @@ pub fn init(name: Option<&Path>, filetype: Option<super::Filetype>, force: bool)
             match adb_path {
                 "adb" => {} // default value
                 x => insert!(config, "adb_path" => x),
+            };
+        }
+
+        if let Some(wlr_socket_path) = obj.get("wlr_socket_path") {
+            let wlr_socket_path = wlr_socket_path.as_str().unwrap();
+            match wlr_socket_path {
+                "auto" => {} // resolved from the environment at runtime
+                x => insert!(config, "wlr_socket_path" => x),
             };
         }
 

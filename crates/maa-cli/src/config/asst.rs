@@ -10,7 +10,7 @@ use maa_core::Assistant;
 use maa_types::{InstanceOptionKey, StaticOptionKey, TouchMode};
 use serde::Deserialize;
 
-use super::extras::ExtraConnectionConfig;
+use super::extras::{ExtraConnectionConfig, MaaFwLinuxScreencapMethod};
 
 #[cfg_attr(test, derive(Debug, PartialEq))]
 #[derive(Default, Clone)]
@@ -38,8 +38,12 @@ impl AsstConfig {
             }
             Preset::LinuxGamescope => {
                 info!("Detected connection with Gamescope");
-                instance_options.force_gamescope();
+                instance_options.force_maafw("Gamescope");
                 resource.use_platform_diff_resource("PC");
+            }
+            Preset::WaydroidWlr => {
+                info!("Detected connection with Waydroid in a nested wlroots compositor");
+                instance_options.force_maafw("WaydroidWlr");
             }
             _ => {}
         }
@@ -96,6 +100,10 @@ pub struct ConnectionConfig {
     pub(super) address: Option<String>,
     #[serde(default)]
     pub(super) config: Option<String>,
+    #[serde(default)]
+    pub(super) wlr_socket_path: Option<PathBuf>,
+    #[serde(default)]
+    pub(super) screencap: Option<MaaFwLinuxScreencapMethod>,
 }
 
 impl ConnectionConfig {
@@ -132,6 +140,14 @@ impl ConnectionConfig {
                 }
                 Cow::Borrowed("gamescope")
             }
+            Preset::WaydroidWlr => {
+                if let Some(config_address) = self.address.as_deref() {
+                    warn!(
+                        "Ignoring configured address {config_address}. WaydroidWlr connects via a Wayland socket instead."
+                    );
+                }
+                Cow::Borrowed("waydroid-wlr")
+            }
             _ => self
                 .address
                 .as_deref()
@@ -150,6 +166,10 @@ impl ConnectionConfig {
     pub fn get_extra_connection_config(&self) -> Result<Option<ExtraConnectionConfig>> {
         Ok(match self.preset {
             Preset::LinuxGamescope => Some(ExtraConnectionConfig::get_for_gamescope()?),
+            Preset::WaydroidWlr => Some(ExtraConnectionConfig::get_for_waydroid_wlr(
+                self.wlr_socket_path.as_deref(),
+                self.screencap.unwrap_or_default(),
+            )?),
             _ => None,
         })
     }
@@ -162,6 +182,7 @@ pub enum Preset {
     PlayCover,
     Waydroid,
     LinuxGamescope,
+    WaydroidWlr,
     Androws,
     #[default]
     Adb,
@@ -192,6 +213,7 @@ impl<'de> Deserialize<'de> for Preset {
                     "Waydroid" | "waydroid" => Ok(Preset::Waydroid),
                     "Androws" | "androws" => Ok(Preset::Androws),
                     "Gamescope" | "gamescope" => Ok(Preset::LinuxGamescope),
+                    "WaydroidWlr" | "waydroid_wlr" => Ok(Preset::WaydroidWlr),
                     _ => {
                         warn!("Unknown connection preset: {value}, ignoring");
                         Ok(Preset::Adb)
@@ -210,7 +232,7 @@ impl Preset {
             Preset::MuMuPro => Cow::Borrowed(
                 "/Applications/MuMuPlayer.app/Contents/MacOS/MuMuEmulator.app/Contents/MacOS/tools/adb",
             ),
-            Preset::PlayCover | Preset::LinuxGamescope => Cow::Borrowed(""),
+            Preset::PlayCover | Preset::LinuxGamescope | Preset::WaydroidWlr => Cow::Borrowed(""),
             Preset::Waydroid | Preset::Adb => Cow::Borrowed("adb"),
             Preset::Androws => {
                 #[cfg(windows)]
@@ -224,7 +246,7 @@ impl Preset {
 
     fn default_address(self, adb_path: &str) -> Cow<'static, str> {
         match self {
-            Preset::Waydroid | Preset::LinuxGamescope => "".into(),
+            Preset::Waydroid | Preset::LinuxGamescope | Preset::WaydroidWlr => "".into(),
             Preset::MuMuPro => "127.0.0.1:16384".into(),
             Preset::PlayCover => "127.0.0.1:1717".into(),
             Preset::Androws => "127.0.0.1:5555".into(),
@@ -245,6 +267,8 @@ impl Preset {
     fn default_config(self) -> &'static str {
         match self {
             Preset::LinuxGamescope => "PC",
+            // Unused by MaaCore's MaaFw connection, only for readable logs
+            Preset::WaydroidWlr => "WaydroidWlr",
             Preset::Waydroid => "Waydroid",
             Preset::Androws => "Androws",
             // May be preset specific in the future
@@ -610,14 +634,14 @@ impl InstanceOptions {
         self
     }
 
-    fn force_gamescope(&mut self) -> &mut Self {
+    fn force_maafw(&mut self, preset: &str) -> &mut Self {
         match self.touch_mode {
             Some(touch_mode) if !matches!(touch_mode, TouchMode::MaaFw) => {
-                warn!("Connect with Gamescope force touch mode to MaaFw");
+                warn!("Connect with {preset} force touch mode to MaaFw");
                 self.touch_mode = Some(TouchMode::MaaFw);
             }
             None => {
-                info!("Connect with Gamescope set touch mode to MaaFw automatically");
+                info!("Connect with {preset} set touch mode to MaaFw automatically");
                 self.touch_mode = Some(TouchMode::MaaFw);
             }
             _ => {}
@@ -777,6 +801,7 @@ mod tests {
                     adb_path: Some(String::from("adb")),
                     address: Some(String::from("emulator-5554")),
                     config: Some(String::from("CompatMac")),
+                    ..Default::default()
                 },
                 resource: ResourceConfig {
                     resource_base_dirs: {
@@ -854,6 +879,7 @@ mod tests {
                     adb_path: Some(String::from("/path/to/adb")),
                     address: Some(String::from("127.0.0.1:5555")),
                     config: Some(String::from("SomeConfig")),
+                    ..Default::default()
                 },
                 &[
                     Token::Map { len: Some(4) },
@@ -994,6 +1020,8 @@ mod tests {
             assert_de_tokens(&Preset::Waydroid, &[Token::Str("waydroid")]);
             assert_de_tokens(&Preset::Androws, &[Token::Str("Androws")]);
             assert_de_tokens(&Preset::Androws, &[Token::Str("androws")]);
+            assert_de_tokens(&Preset::WaydroidWlr, &[Token::Str("WaydroidWlr")]);
+            assert_de_tokens(&Preset::WaydroidWlr, &[Token::Str("waydroid_wlr")]);
         }
 
         #[test]
@@ -1050,6 +1078,32 @@ mod tests {
                     Token::MapEnd,
                 ],
             );
+
+            // WaydroidWlr forces the MaaFw touch mode and keeps default resources
+            assert_de_tokens(
+                &AsstConfig {
+                    connection: ConnectionConfig {
+                        preset: Preset::WaydroidWlr,
+                        ..Default::default()
+                    },
+                    resource: ResourceConfig::default(),
+                    static_options: Default::default(),
+                    instance_options: InstanceOptions {
+                        touch_mode: Some(TouchMode::MaaFw),
+                        ..Default::default()
+                    },
+                    behavior: BehaviorConfig::default(),
+                },
+                &[
+                    Token::Map { len: Some(1) },
+                    Token::Str("connection"),
+                    Token::Map { len: Some(1) },
+                    Token::Str("preset"),
+                    Token::Str("WaydroidWlr"),
+                    Token::MapEnd,
+                    Token::MapEnd,
+                ],
+            );
         }
     }
 
@@ -1063,6 +1117,8 @@ mod tests {
                 adb_path: None,
                 address: None,
                 config: None,
+                wlr_socket_path: None,
+                screencap: None,
             });
         }
 
@@ -1119,9 +1175,7 @@ mod tests {
             args_eq(
                 ConnectionConfig {
                     preset: Preset::MuMuPro,
-                    adb_path: None,
-                    address: None,
-                    config: None,
+                    ..Default::default()
                 }
                 .connect_args(),
                 (
@@ -1134,9 +1188,7 @@ mod tests {
             args_eq(
                 ConnectionConfig {
                     preset: Preset::PlayCover,
-                    adb_path: None,
-                    address: None,
-                    config: None,
+                    ..Default::default()
                 }
                 .connect_args(),
                 ("", "127.0.0.1:1717", config_based_on_os()),
@@ -1145,9 +1197,7 @@ mod tests {
             args_eq(
                 ConnectionConfig {
                     preset: Preset::Waydroid,
-                    adb_path: None,
-                    address: None,
-                    config: None,
+                    ..Default::default()
                 }
                 .connect_args(),
                 ("adb", "waydroid", "Waydroid"),
@@ -1156,9 +1206,8 @@ mod tests {
             args_eq(
                 ConnectionConfig {
                     preset: Preset::Waydroid,
-                    adb_path: None,
                     address: Some("127.0.0.1:11111".to_owned()),
-                    config: None,
+                    ..Default::default()
                 }
                 .connect_args(),
                 ("adb", "waydroid", "Waydroid"),
@@ -1166,10 +1215,29 @@ mod tests {
 
             args_eq(
                 ConnectionConfig {
+                    preset: Preset::WaydroidWlr,
+                    ..Default::default()
+                }
+                .connect_args(),
+                ("", "waydroid-wlr", "WaydroidWlr"),
+            );
+
+            // The address is ignored for the WaydroidWlr preset
+            args_eq(
+                ConnectionConfig {
+                    preset: Preset::WaydroidWlr,
+                    address: Some("127.0.0.1:11111".to_owned()),
+                    config: Some("SomeConfig".to_owned()),
+                    ..Default::default()
+                }
+                .connect_args(),
+                ("", "waydroid-wlr", "SomeConfig"),
+            );
+
+            args_eq(
+                ConnectionConfig {
                     preset: Preset::Androws,
-                    adb_path: None,
-                    address: None,
-                    config: None,
+                    ..Default::default()
                 }
                 .connect_args(),
                 (
@@ -1185,10 +1253,43 @@ mod tests {
                     adb_path: Some("/path/to/adb".to_owned()),
                     address: Some("127.0.0.1:11111".to_owned()),
                     config: Some("SomeConfig".to_owned()),
+                    ..Default::default()
                 }
                 .connect_args(),
                 ("/path/to/adb", "127.0.0.1:11111", "SomeConfig"),
             );
+        }
+
+        #[test]
+        fn extra_connection_config() {
+            // Only special presets produce extra connection configs
+            assert!(
+                ConnectionConfig::default()
+                    .get_extra_connection_config()
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                ConnectionConfig {
+                    preset: Preset::Waydroid,
+                    ..Default::default()
+                }
+                .get_extra_connection_config()
+                .unwrap()
+                .is_none()
+            );
+
+            let extra_config = ConnectionConfig {
+                preset: Preset::WaydroidWlr,
+                wlr_socket_path: Some(PathBuf::from("/run/user/1000/wayland-1")),
+                screencap: Some(MaaFwLinuxScreencapMethod::ExtImage),
+                ..Default::default()
+            }
+            .get_extra_connection_config()
+            .unwrap()
+            .unwrap();
+            assert_eq!(extra_config.name(), "MaaFw");
+            assert_matches!(extra_config, ExtraConnectionConfig::MaaFw(_));
         }
 
         #[test]

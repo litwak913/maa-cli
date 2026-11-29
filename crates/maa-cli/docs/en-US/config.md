@@ -341,7 +341,7 @@ Currently only `MuMuPro` preset is available. Issues and PRs for more presets ar
 
 #### Special Presets
 
-There are two special presets: `PlayCover` (macOS) and `Waydroid` (Linux)
+There are three special presets: `PlayCover` (macOS), `Waydroid` (Linux) and `WaydroidWlr` (Linux)
 
 - `PlayCover` is for connecting to iOS apps running natively on macOS through PlayCover.
 
@@ -355,6 +355,29 @@ There are two special presets: `PlayCover` (macOS) and `Waydroid` (Linux)
    maa-cli manages the session automatically: it checks `waydroid status` to detect whether a
    session is already running, starts one if needed, and then connects ADB via `waydroid adb connect`.
    See [Waydroid documentation][waydroid-doc] for details.
+
+- `WaydroidWlr` is for controlling Waydroid running in a nested compositor (such as cage or a
+   nested sway) on Linux via the wlroots protocols. Unlike the `Waydroid` preset, this connection
+   doesn't go through ADB: it captures the screen and injects virtual keyboard and pointer input
+   directly through a Wayland socket, so it doesn't rely on `/dev/input` event devices, which
+   avoids the `MiniTouch` unavailability in Waydroid. You need to start Waydroid in a nested
+   compositor yourself; maa-cli doesn't manage the session. The touch mode is forced to `MaaFw`
+   and the default Android client resources are loaded.
+
+   ```toml
+   [connection]
+   preset = "WaydroidWlr"
+   wlr_socket_path = "/run/user/1000/wayland-1" # Wayland socket path of the nested compositor
+   screencap = "Wlr" # screencap method, one of "Wlr" (default, wlr-screencopy) or "ExtImage" (ext-image-copy-capture-v1)
+   ```
+
+   When `wlr_socket_path` is omitted, `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` is tried first (used
+   as-is if it is an absolute path), then `$XDG_RUNTIME_DIR/wayland-0`. Since the socket of a
+   nested compositor is usually not the default socket of the current session (often `wayland-1`
+   or later), setting it explicitly is recommended. `adb_path`, `address` and `config` are all
+   ignored under this preset. Since MaaFramework's Linux control units cannot start or stop apps
+   yet, `start_game_enabled` is ignored (`maa startup` doesn't try to launch the game) and
+   `maa closedown` is not usable; launch and close the game manually.
 
 ### Resource
 

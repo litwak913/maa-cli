@@ -330,12 +330,24 @@ address = "127.0.0.1:7777" # 如果你需要的话，你可以覆盖预设的地
 
 #### 特殊预设
 
-目前预配置了两种预设，为 `PlayCover` (MacOS), `Waydroid` (Linux)
+目前预配置了 `PlayCover` (MacOS), `Waydroid` (Linux) 和 `WaydroidWlr` (Linux) 三种特殊预设
 
 - `PlayCover`用于在 macOS 上连接直接通过 `PlayCover` 原生运行的游戏客户端。这种情况下不需要指定 `adb_path` 且 `address` 不是 `adb` 连接的地址而是 `PlayTools` 的地址，具体使用参见 [PlayCover 支持文档][playcover-doc].
 
 - `Waydroid`用于在 Linux 上连接直接通过 `Waydroid` 原生运行的游戏客户端。这种情况下仍需要指定 `adb_path` 供 MaaCore 连接设备使用。maa-cli 会自动管理会话：通过 `waydroid status` 检测会话是否已在运行，必要时启动会话，然后通过 `waydroid adb connect` 建立 ADB 连接。
   具体使用参见 [Waydroid 支持文档][waydroid-doc].
+
+- `WaydroidWlr`用于在 Linux 上通过 wlroots 协议控制运行在嵌套合成器（如 cage 或嵌套 sway）中的 `Waydroid`。与 `Waydroid` 预设不同，这种连接方式不经过 ADB，而是直接通过 Wayland socket 截屏并注入虚拟键鼠输入，因此不依赖 `/dev/input` 事件设备，`MiniTouch` 在 Waydroid 中不可用的问题就此规避。使用前需要自行在嵌套合成器中启动 Waydroid，maa-cli 不会自动管理会话。连接时触摸模式会被自动强制为 `MaaFw`，且加载默认的 Android 客户端资源。
+
+  ```toml
+  [connection]
+  preset = "WaydroidWlr"
+  wlr_socket_path = "/run/user/1000/wayland-1" # 嵌套合成器的 Wayland socket 路径
+  screencap = "Wlr" # 截屏方式，可选值为 "Wlr"（默认，wlr-screencopy）或 "ExtImage"（ext-image-copy-capture-v1）
+  ```
+
+  `wlr_socket_path` 缺省时会依次尝试 `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`（若为绝对路径则直接使用）和 `$XDG_RUNTIME_DIR/wayland-0`。由于嵌套合成器的 socket 通常不是当前会话的默认 socket（往往是 `wayland-1` 或更靠后的名字），建议显式指定。此预设下 `adb_path`、`address` 和 `config` 均被忽略。
+  由于 MaaFramework 的 Linux 控制单元尚未实现启动/停止应用，`start_game_enabled` 会被忽略（`maa startup` 不会尝试启动游戏），`maa closedown` 也不可用，请手动启动和关闭游戏。
 
 ### 资源配置
 

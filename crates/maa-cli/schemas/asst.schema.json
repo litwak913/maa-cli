@@ -8,7 +8,7 @@
       "properties": {
         "preset": {
           "type": "string",
-          "enum": ["ADB", "PlayCover", "MuMuPro", "Waydroid"],
+          "enum": ["ADB", "PlayCover", "MuMuPro", "Waydroid", "Androws", "Gamescope", "WaydroidWlr"],
           "default": "ADB"
         },
         "adb_path": {
@@ -17,7 +17,18 @@
           "default": "adb"
         },
         "address": { "type": "string" },
-        "config": { "type": "string" }
+        "config": { "type": "string" },
+        "wlr_socket_path": {
+          "type": "string",
+          "format": "path",
+          "description": "Wayland socket path of the compositor to control, used by the WaydroidWlr preset"
+        },
+        "screencap": {
+          "type": "string",
+          "enum": ["Wlr", "ExtImage"],
+          "default": "Wlr",
+          "description": "MaaFw Linux screencap method, used by the WaydroidWlr preset"
+        }
       }
     },
     "resource": {
@@ -77,7 +88,7 @@
     },
     "touchMode": {
       "type": "string",
-      "enum": ["ADB", "MiniTouch", "MaaTouch", "MacPlayTools", "MaaFwAdb"],
+      "enum": ["ADB", "MiniTouch", "MaaTouch", "MacPlayTools", "MaaFwAdb", "MaaFw"],
       "default": "ADB"
     }
   }
